@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Atelier Mutfak — Showroom</title>
+<style>
+  :root{
+    --ink:#1b1b1b;
+    --paper:#f6f3ee;
+    --muted:#8a8378;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background:var(--paper);
+    color:var(--ink);
+    overflow-x:hidden;
+  }
+
+  /* ---------- HERO ---------- */
+  .hero{
+    height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    position:relative;
+  }
+  .hero .eyebrow{
+    letter-spacing:.35em;
+    font-size:.72rem;
+    color:var(--muted);
+    text-transform:uppercase;
+    margin-bottom:22px;
+  }
+  .hero h1{
+    font-size:clamp(2.6rem,8vw,6rem);
+    font-weight:600;
+    letter-spacing:-.02em;
+    line-height:1.02;
+  }
+  .hero p{
+    margin-top:22px;
+    max-width:460px;
+    color:var(--muted);
+    font-size:1.05rem;
+    line-height:1.6;
+  }
+  .scroll-cue{
+    position:absolute;
+    bottom:38px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:10px;
+    font-size:.7rem;
+    letter-spacing:.25em;
+    text-transform:uppercase;
+    color:var(--muted);
+  }
+  .scroll-cue .line{
+    width:1px;height:44px;
+    background:linear-gradient(var(--muted),transparent);
+    animation:pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{opacity:.25;transform:scaleY(.6);}
+    50%{opacity:1;transform:scaleY(1);}
+  }
+
+  /* ---------- SHOWROOM (horizontal-scroll-on-vertical-scroll) ---------- */
+  .showroom{ position:relative; }
+  .sticky-wrap{
+    position:sticky;
+    top:0;
+    height:100vh;
+    overflow:hidden;
+  }
+  .track{
+    height:100%;
+    display:flex;
+    will-change:transform;
+  }
+  .kitchen{
+    flex:0 0 100vw;
+    height:100%;
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+  }
+  .scene{
+    position:absolute;
+    inset:0;
+  }
+  .wall{ position:absolute; inset:0 0 38% 0; }
+  .floor{ position:absolute; left:0; right:0; bottom:0; height:38%; }
+  .window{
+    position:absolute;
+    top:8%;
+    width:22%;
+    height:34%;
+    border:6px solid rgba(255,255,255,.55);
+    background:linear-gradient(160deg,#cfe0ea,#eef5f8);
+    box-shadow:0 30px 60px rgba(0,0,0,.15);
+  }
+  .window::before,.window::after{
+    content:"";
+    position:absolute;
+    background:rgba(255,255,255,.55);
+  }
+  .window::before{ left:50%; top:0; bottom:0; width:6px; transform:translateX(-50%); }
+  .window::after{ top:50%; left:0; right:0; height:6px; transform:translateY(-50%); }
+
+  .cabinets{
+    position:absolute;
+    bottom:38%;
+    left:6%;
+    right:6%;
+    height:14%;
+    display:flex;
+    gap:10px;
+  }
+  .cab-door{
+    flex:1;
+    border-radius:4px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.08), 0 10px 24px rgba(0,0,0,.12);
+    position:relative;
+  }
+  .cab-door::after{
+    content:"";
+    position:absolute;
+    top:50%; right:10%;
+    width:3px;height:22px;
+    border-radius:2px;
+    transform:translateY(-50%);
+  }
+
+  .upper-cabinets{
+    position:absolute;
+    top:14%;
+    left:6%;
+    right:56%;
+    height:20%;
+    display:flex;
+    gap:10px;
+  }
+
+  .island{
+    position:absolute;
+    bottom:6%;
+    left:18%;
+    right:18%;
+    height:20%;
+    border-radius:6px;
+    box-shadow:0 30px 60px rgba(0,0,0,.25);
+  }
+  .island::before{
+    content:"";
+    position:absolute;
+    top:-9px; left:0; right:0; height:9px;
+    border-radius:6px 6px 0 0;
+    background:rgba(255,255,255,.35);
+  }
+
+  .pendants{
+    position:absolute;
+    top:6%;
+    left:38%;
+    right:38%;
+    display:flex;
+    justify-content:space-between;
+  }
+  .pendant{
+    width:34px;height:34px;
+    border-radius:50%;
+    position:relative;
+    box-shadow:0 20px 30px rgba(0,0,0,.2);
+  }
+  .pendant::before{
+    content:"";
+    position:absolute;
+    left:50%; bottom:100%;
+    width:1px; height:120px;
+    background:rgba(0,0,0,.2);
+    transform:translateX(-50%);
+  }
+
+  .stools{
+    position:absolute;
+    bottom:2%;
+    left:30%;
+    right:30%;
+    display:flex;
+    justify-content:space-around;
+  }
+  .stool{
+    width:22px;height:34px;
+    border-radius:4px;
+  }
+
+  .caption{
+    position:absolute;
+    left:8%;
+    bottom:12%;
+    z-index:5;
+    max-width:340px;
+  }
+  .caption .num{
+    font-size:.75rem;
+    letter-spacing:.3em;
+    text-transform:uppercase;
+    opacity:.65;
+    margin-bottom:10px;
+    display:block;
+  }
+  .caption h2{
+    font-size:clamp(1.8rem,3.4vw,2.6rem);
+    font-weight:600;
+    letter-spacing:-.01em;
+    margin-bottom:10px;
+  }
+  .caption p{
+    font-size:.95rem;
+    line-height:1.55;
+    opacity:.75;
+    max-width:320px;
+  }
+
+  /* palettes per kitchen */
+  .k1 .wall{ background:linear-gradient(180deg,#faf7f2,#f1ece2);}
+  .k1 .floor{ background:linear-gradient(180deg,#d9c9ad,#c3ac86);}
+  .k1 .cab-door{ background:#ffffff; } .k1 .cab-door::after{ background:#c9a86a; }
+  .k1 .island{ background:#efe6d6; } .k1 .pendant{ background:#c9a86a; }
+  .k1 .stool{ background:#3c3128; } .k1 .caption{ color:#2b241c; }
+
+  .k2 .wall{ background:linear-gradient(180deg,#141414,#0c0c0c);}
+  .k2 .floor{ background:linear-gradient(180deg,#1c1c1c,#0a0a0a);}
+  .k2 .cab-door{ background:#0f0f0f; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 10px 24px rgba(0,0,0,.4);}
+  .k2 .cab-door::after{ background:#d4af6a; }
+  .k2 .island{ background:linear-gradient(120deg,#2b2b2b,#111 60%,#3a3a3a); }
+  .k2 .pendant{ background:#d4af6a; }
+  .k2 .stool{ background:#d4af6a; }
+  .k2 .caption{ color:#f3ede1; }
+  .k2 .window{ border-color:rgba(212,175,106,.5); }
+
+  .k3 .wall{ background:linear-gradient(180deg,#e7ede2,#dbe4d3);}
+  .k3 .floor{ background:linear-gradient(180deg,#b9c9ab,#9fb28d);}
+  .k3 .cab-door{ background:#8fa17c; } .k3 .cab-door::after{ background:#d8c9a0; }
+  .k3 .island{ background:#5f7052; } .k3 .pendant{ background:#d8c9a0; }
+  .k3 .stool{ background:#3c4634; } .k3 .caption{ color:#2c3524; }
+
+  .k4 .wall{ background:linear-gradient(180deg,#8d8d8d,#6f6f6f);}
+  .k4 .floor{ background:linear-gradient(180deg,#5a5a5a,#404040);}
+  .k4 .cab-door{ background:#2f2f2f; } .k4 .cab-door::after{ background:#9a9a9a; }
+  .k4 .island{ background:#232323; } .k4 .pendant{ background:#b3672c; }
+  .k4 .stool{ background:#b3672c; } .k4 .caption{ color:#f2f2f2; }
+
+  .k5 .wall{ background:linear-gradient(180deg,#eaf1f5,#dcebf1);}
+  .k5 .floor{ background:linear-gradient(180deg,#e8e2d4,#d8cfba);}
+  .k5 .cab-door{ background:#1f3b57; } .k5 .cab-door::after{ background:#e3c17a; }
+  .k5 .island{ background:#16324a; } .k5 .pendant{ background:#e3c17a; }
+  .k5 .stool{ background:#1f3b57; } .k5 .caption{ color:#16324a; }
+
+  .progress{
+    position:absolute;
+    right:36px;
+    top:50%;
+    transform:translateY(-50%);
+    display:flex;
+    flex-direction:column;
+    gap:14px;
+    z-index:10;
+  }
+  .progress .dot{
+    width:6px;height:6px;
+    border-radius:50%;
+    background:rgba(0,0,0,.2);
+    transition:transform .3s ease, background .3s ease;
+  }
+  .k2 ~ .progress .dot, .k4 ~ .progress .dot {}
+  .progress .dot.active{
+    background:var(--ink);
+    transform:scale(1.8);
+  }
+
+  /* ---------- CLOSING ---------- */
+  .closing{
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    padding:80px 24px;
+  }
+  .closing h2{
+    font-size:clamp(2rem,5vw,3.4rem);
+    font-weight:600;
+    letter-spacing:-.02em;
+    max-width:700px;
+    line-height:1.15;
+  }
+  .closing p{
+    margin-top:20px;
+    color:var(--muted);
+    max-width:420px;
+  }
+  .cta{
+    margin-top:38px;
+    padding:16px 34px;
+    border:1px solid var(--ink);
+    border-radius:999px;
+    background:none;
+    font-size:.85rem;
+    letter-spacing:.1em;
+    text-transform:uppercase;
+    cursor:pointer;
+    transition:background .25s ease, color .25s ease;
+  }
+  .cta:hover{ background:var(--ink); color:var(--paper); }
+
+  footer{
+    padding:28px;
+    text-align:center;
+    font-size:.75rem;
+    letter-spacing:.2em;
+    text-transform:uppercase;
+    color:var(--muted);
+  }
+</style>
+</head>
+<body>
+
+  <section class="hero">
+    <span class="eyebrow">Atelier Mutfak · Showroom</span>
+    <h1>Hayalinizdeki<br>mutfaklar</h1>
+    <p>Aşağı kaydırdıkça showroom'daki mutfakların arasında geziniyorsunuz. Her biri farklı bir karakter, aynı zanaatkârlık.</p>
+    <div class="scroll-cue">
+      <span>Kaydır</span>
+      <div class="line"></div>
+    </div>
+  </section>
+
+  <section class="showroom" id="showroom">
+    <div class="sticky-wrap">
+      <div class="track" id="track">
+
+        <div class="kitchen k1">
+          <div class="scene">
+            <div class="wall"></div>
+            <div class="floor"></div>
+            <div class="window" style="right:8%;"></div>
+            <div class="upper-cabinets">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="cabinets">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="pendants"><div class="pendant"></div><div class="pendant"></div></div>
+            <div class="island"></div>
+            <div class="stools"><div class="stool"></div><div class="stool"></div></div>
+          </div>
+          <div class="caption">
+            <span class="num">01 — Scandinavian White</span>
+            <h2>Sade, aydınlık, sakin.</h2>
+            <p>Beyaz kapaklar ve pirinç detaylarla ışığı içeri taşıyan minimal bir mutfak.</p>
+          </div>
+        </div>
+
+        <div class="kitchen k2">
+          <div class="scene">
+            <div class="wall"></div>
+            <div class="floor"></div>
+            <div class="window" style="left:8%;"></div>
+            <div class="upper-cabinets" style="left:56%;right:6%;">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="cabinets">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="pendants"><div class="pendant"></div><div class="pendant"></div><div class="pendant"></div></div>
+            <div class="island"></div>
+            <div class="stools"><div class="stool"></div><div class="stool"></div></div>
+          </div>
+          <div class="caption">
+            <span class="num">02 — Noir & Gold</span>
+            <h2>Cesur bir kontrast.</h2>
+            <p>Mat siyah yüzeyler, sıcak altın detaylarla dramatik bir akşam yemeği sahnesi.</p>
+          </div>
+        </div>
+
+        <div class="kitchen k3">
+          <div class="scene">
+            <div class="wall"></div>
+            <div class="floor"></div>
+            <div class="window" style="right:8%;"></div>
+            <div class="upper-cabinets">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="cabinets">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="pendants"><div class="pendant"></div><div class="pendant"></div></div>
+            <div class="island"></div>
+            <div class="stools"><div class="stool"></div><div class="stool"></div></div>
+          </div>
+          <div class="caption">
+            <span class="num">03 — Sage Garden</span>
+            <h2>Doğadan ilham.</h2>
+            <p>Adaçayı yeşili kapaklar ve pirinç kulplarla huzurlu, organik bir dokunuş.</p>
+          </div>
+        </div>
+
+        <div class="kitchen k4">
+          <div class="scene">
+            <div class="wall"></div>
+            <div class="floor"></div>
+            <div class="window" style="left:8%;"></div>
+            <div class="upper-cabinets" style="left:56%;right:6%;">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="cabinets">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="pendants"><div class="pendant"></div><div class="pendant"></div></div>
+            <div class="island"></div>
+            <div class="stools"><div class="stool"></div><div class="stool"></div></div>
+          </div>
+          <div class="caption">
+            <span class="num">04 — Industrial Loft</span>
+            <h2>Ham ve karakterli.</h2>
+            <p>Beton dokular ve bakır aksanlarla loft dairelere yakışan endüstriyel bir hava.</p>
+          </div>
+        </div>
+
+        <div class="kitchen k5">
+          <div class="scene">
+            <div class="wall"></div>
+            <div class="floor"></div>
+            <div class="window" style="right:8%;"></div>
+            <div class="upper-cabinets">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="cabinets">
+              <div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div><div class="cab-door"></div>
+            </div>
+            <div class="pendants"><div class="pendant"></div><div class="pendant"></div></div>
+            <div class="island"></div>
+            <div class="stools"><div class="stool"></div><div class="stool"></div></div>
+          </div>
+          <div class="caption">
+            <span class="num">05 — Coastal Blue</span>
+            <h2>Ferah bir kaçış.</h2>
+            <p>Lacivert kapaklar ve pirinç detaylarla sahil evlerine yakışan zarif bir denge.</p>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="progress" id="progress">
+        <div class="dot active"></div>
+        <div class="dot"></div>
+        <div class="dot"></div>
+        <div class="dot"></div>
+        <div class="dot"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing">
+    <h2>Kendi mutfağınızı<br>birlikte tasarlayalım.</h2>
+    <p>Showroom'u ziyaret edin, malzemeleri elinizle hissedin, size özel tasarımı konuşalım.</p>
+    <button class="cta">Randevu Al</button>
+  </section>
+
+  <footer>Atelier Mutfak — İstanbul</footer>
+
+<script>
+  const showroom = document.getElementById('showroom');
+  const track = document.getElementById('track');
+  const dots = document.querySelectorAll('.progress .dot');
+  const panelCount = track.children.length;
+
+  function setHeights(){
+    // section height = panelCount * 100vh so the sticky area scrolls for (panelCount-1) viewport heights
+    showroom.style.height = (panelCount * 100) + 'vh';
+  }
+
+  function onScroll(){
+    const rect = showroom.getBoundingClientRect();
+    const scrollable = rect.height - window.innerHeight;
+    let progress = -rect.top / scrollable;
+    progress = Math.min(Math.max(progress, 0), 1);
+
+    const maxTranslate = (panelCount - 1) * 100;
+    track.style.transform = `translateX(-${progress * maxTranslate}vw)`;
+
+    const activeIndex = Math.min(
+      panelCount - 1,
+      Math.round(progress * (panelCount - 1))
+    );
+    dots.forEach((d,i) => d.classList.toggle('active', i === activeIndex));
+  }
+
+  setHeights();
+  window.addEventListener('resize', setHeights);
+  window.addEventListener('scroll', onScroll, { passive:true });
+  onScroll();
+</script>
+
+</body>
+</html>
