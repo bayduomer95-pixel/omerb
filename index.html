@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1f4b">
+<title>Teslimat</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+/*
+VOICE  : sokakta, eldivenle, güneş altında kullanılan iş aracı; net ve iri
+IDEA   : kuryenin teslimat fişi; her seferinde tek bir "sıradaki" durak
+PICTURE: ekranın üst yarısını kaplayan büyük Sıradaki kartı
+COLOUR : lacivert zemin, teslim için yeşil, uyarı için turuncu
+TYPE   : sistem yazı tipi, iri adres, büyük düğmeler
+*/
+:root{color-scheme:light dark;--bg:light-dark(#eef1f7,#060d22);--card:light-dark(#fff,#101a38);--ink:light-dark(#0f172a,#eef2fb);--mute:light-dark(#5b6476,#9aa4bc);--line:light-dark(#dde2ec,#22305a);--navy:#0b1f4b;--ok:#16a34a;--okd:#15803d;--warn:#d97706;--bad:#dc2626}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+header{background:var(--navy);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px}
+.top{display:flex;align-items:center;gap:10px}
+.top h1{font-size:19px;margin:0;flex:1}
+.pill{font-size:13px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.16);white-space:nowrap}
+.pill.ok{background:var(--ok)}.pill.warn{background:var(--warn)}
+#kuyruk{display:none}#kuyruk.on{display:inline-block;background:var(--warn)}
+.bar{height:8px;border-radius:99px;background:rgba(255,255,255,.18);margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;background:#22c55e;width:0;transition:width .3s}
+.say{font-size:13px;opacity:.85;margin-top:4px;display:flex;justify-content:space-between}
+nav{display:flex;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{flex:1;border:0;background:none;color:var(--mute);font-weight:650;padding:12px 4px;min-height:48px;border-bottom:3px solid transparent}
+nav button.on{color:var(--ink);border-color:#22c55e}
+main{flex:1;position:relative;overflow:hidden}
+.view{position:absolute;inset:0;overflow-y:auto;display:none;-webkit-overflow-scrolling:touch}
+.view.on{display:block}
+#vSira{padding:14px 14px calc(env(safe-area-inset-bottom) + 24px)}
+.kart{background:var(--card);border-radius:18px;box-shadow:0 2px 10px rgba(0,0,0,.08);padding:18px;max-width:640px;margin:0 auto}
+.no{display:flex;align-items:baseline;gap:10px;color:var(--mute);font-weight:650;font-size:15px}
+.no b{font-size:40px;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums}
+.adr{font-size:26px;line-height:1.2;font-weight:750;margin:10px 0 4px;text-wrap:balance;overflow-wrap:anywhere}
+.yer{font-size:17px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:14px;padding:4px 10px;border-radius:99px;background:light-dark(#eef1f7,#1a2550)}
+.chip.uyari{background:#fde7c7;color:#7a4a00}
+.chip.adet{background:var(--navy);color:#fff;font-weight:700}
+.uzak{margin-top:12px;font-size:15px;color:var(--mute)}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:58px;border-radius:14px;border:0;font-weight:750;font-size:19px;text-decoration:none;margin-top:12px}
+.yol{background:var(--navy);color:#fff}
+.tes{background:var(--ok);color:#fff;min-height:70px;font-size:22px}
+.tes:active{background:var(--okd)}
+.ikili{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ikili .btn{font-size:16px;min-height:52px;background:light-dark(#e6eaf2,#1a2550);color:var(--ink)}
+.ikili .btn.var{outline:2px solid var(--ok)}
+.notlar{width:100%;margin-top:12px;font:16px system-ui;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.foto img{width:100%;max-height:200px;object-fit:cover;border-radius:12px;margin-top:12px;display:block}
+.atla{background:none;border:0;color:var(--mute);text-decoration:underline;margin:16px auto 0;display:block;font-size:15px;min-height:44px}
+.sonraki{max-width:640px;margin:14px auto 0;padding:12px 16px;border-radius:14px;border:1px dashed var(--line);color:var(--mute);font-size:15px}
+.sonraki b{color:var(--ink)}
+.bitti{text-align:center;padding:40px 20px}
+.bitti h2{font-size:28px;margin:10px 0}
+#vListe{padding-bottom:30px}
+.ara{position:sticky;top:0;background:var(--bg);padding:10px 12px;z-index:2}
+.ara input{width:100%;font:16px system-ui;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.sat{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--card);border:0;border-bottom:1px solid var(--line);padding:12px 14px;min-height:60px}
+.sat .n{font-variant-numeric:tabular-nums;font-weight:750;width:38px;text-align:right;color:var(--mute)}
+.sat .t{flex:1}.sat .t small{display:block;color:var(--mute);font-size:14px}
+.dur{font-size:12px;padding:3px 8px;border-radius:99px;white-space:nowrap;font-weight:650}
+.d-bek{background:light-dark(#eef1f7,#1a2550);color:var(--mute)}
+.d-ok{background:#d1f2dd;color:#0a5c2c}.d-yok{background:#fde7c7;color:#7a4a00}.d-sira{background:var(--navy);color:#fff}
+#harita{position:absolute;inset:0}
+.lej{position:absolute;left:8px;right:8px;bottom:22px;z-index:500;display:flex;flex-wrap:wrap;gap:6px 12px;background:var(--card);border-radius:12px;padding:8px 12px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.lej i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.2)}
+.kurulum{padding:30px 20px;max-width:520px;margin:0 auto}
+.kurulum h2{font-size:26px}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2000;display:none;align-items:flex-end;justify-content:center}
+#sheet.on{display:flex}
+.box{background:var(--card);width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:20px 18px calc(env(safe-area-inset-bottom) + 18px)}
+.box h3{margin:0 0 6px;font-size:21px}.box p{margin:0;color:var(--mute)}
+.box .btn.iptal{background:light-dark(#e6eaf2,#1a2550);color:var(--ink)}
+.box .btn.uy{background:var(--warn);color:#fff}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);background:#111827;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;z-index:3000;display:none;max-width:92vw;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+#dosya{display:none}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Teslimat</h1><span class="pill" id="kuyruk"></span><span class="pill" id="gps">GPS…</span></div>
+  <div class="bar"><i id="ilerle"></i></div>
+  <div class="say"><span id="sayac">—</span><button id="yenile" style="background:none;border:0;color:#fff;text-decoration:underline;font-size:13px;padding:0">Yenile</button></div>
+</header>
+<nav><button data-v="vSira" class="on">Sıradaki</button><button data-v="vListe">Liste</button><button data-v="vHarita">Harita</button></nav>
+<main>
+  <section id="vSira" class="view on"></section>
+  <section id="vListe" class="view"><div class="ara"><input id="ara" type="search" placeholder="Adres ara…"></div><div id="liste"></div></section>
+  <section id="vHarita" class="view"><div id="harita"></div><div class="lej"><span><i style="background:#dc2626"></i>Sıradaki</span><span><i style="background:#64748b"></i>Bekliyor</span><span><i style="background:#16a34a"></i>Teslim</span><span><i style="background:#d97706"></i>Edilemedi</span><span><i style="background:#2563eb"></i>Siz</span><span><i style="background:#0b1f4b"></i>İşletme</span></div></section>
+</main>
+<input id="dosya" type="file" accept="image/*" capture="environment">
+<div id="sheet"><div class="box" id="box"></div></div>
+<div id="toast"></div>
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
