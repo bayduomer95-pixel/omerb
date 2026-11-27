@@ -82,8 +82,7 @@ function listeyiTemizle() {
 function linkiGoster() {
   const p = PropertiesService.getScriptProperties();
   let api = p.getProperty('WEBAPP_URL');
-  const servis = ScriptApp.getService().getUrl();
-  if (servis && /\/exec$/.test(servis)) api = servis;
+  // getUrl() yanlış /exec linki verebiliyor; link ilk seferde elle sorulup WEBAPP_URL'de saklanır.
   if (!api) {
     const ui = SpreadsheetApp.getUi();
     const c = ui.prompt('Web uygulaması linki', '"Dağıt → Yeni dağıtım" adımının sonunda Google\'ın verdiği linki (…/exec ile biten) buraya yapıştırın:', ui.ButtonSet.OK_CANCEL);
