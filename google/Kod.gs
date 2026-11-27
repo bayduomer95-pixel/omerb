@@ -155,7 +155,7 @@ function rotayiHazirla() {
       if (ui.alert('Mevcut rota', 'Şu anki rotada ' + eski.length + ' durak var (' + yapilan + ' tanesi işaretlenmiş). Bu rota "Geçmiş" sekmesine taşınıp yenisi hazırlanacak. Devam edilsin mi?', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
       const tarih = Utilities.formatDate(new Date(), AYAR.SAAT_DILIMI, 'dd.MM.yyyy');
       const gec = ss.getSheetByName(SEKME.GECMIS);
-      gec.getRange(gec.getLastRow() + 1, 1, eski.length, ROTA_BASLIK.length + 1).setValues(eski.map(r => [tarih].concat(r)));
+      const bas = gec.getLastRow() + 1; gec.getRange(bas, 1, eski.length, ROTA_BASLIK.length + 1).setValues(eski.map(r => [tarih].concat(r))); rota.getRange(2, R['Fotoğraf'] + 1, eski.length, 1).copyTo(gec.getRange(bas, R['Fotoğraf'] + 2, eski.length, 1)); // foto linkleri korunsun
       rota.getRange(2, 1, rota.getMaxRows() - 1, rota.getMaxColumns()).clearContent();
     }
 
@@ -371,12 +371,12 @@ function doPost(e) {
     if (r.foto) {
       const ad = 'sira' + deger[R['Sıra'] + kayma] + '_' + String(deger[R['Adres'] + kayma]).slice(0, 40) + '.jpg';
       const dosya = gunKlasoru_().createFile(Utilities.newBlob(Utilities.base64Decode(r.foto), 'image/jpeg', ad));
-      foto = '=HYPERLINK("' + dosya.getUrl() + '","Fotoğrafı aç")';
+      foto = dosya.getUrl();
     }
     const zaman = Utilities.formatDate(new Date(r.zaman || Date.now()), AYAR.SAAT_DILIMI, 'dd.MM HH:mm');
     const yaz = [r.durum || 'Teslim edildi', zaman, gps, mes, r.not || ''];
     sh.getRange(satir, R['Durum'] + 1 + kayma, 1, 5).setValues([yaz]);
-    if (foto) sh.getRange(satir, R['Fotoğraf'] + 1 + kayma).setValue(foto);
+    if (r.foto) sh.getRange(satir, R['Fotoğraf'] + 1 + kayma).setRichTextValue(SpreadsheetApp.newRichTextValue().setText('Fotoğrafı aç').setLinkUrl(foto).build());
     const cevap = { ok: true, mesafe: mes, gps };
     if (r.uid) cache.put(r.uid, JSON.stringify(cevap), 21600);
     return json_(cevap);
