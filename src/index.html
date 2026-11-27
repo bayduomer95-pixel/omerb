@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1f4b">
+<title>FotoKonum</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#111827;--mute:#6b7280;--brand:#0b1f4b;--acc:#e0115f;--ok:#059669;--warn:#d97706}
+@media(prefers-color-scheme:dark){:root{--bg:#070f26;--card:#111a36;--ink:#eef1f8;--mute:#9aa3b8}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{background:var(--brand);color:#fff;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;display:flex;align-items:center;gap:12px}
+header h1{font-size:20px;margin:0;flex:1}
+#gps{font-size:13px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.15);white-space:nowrap}
+#gps.ok{background:var(--ok)}#gps.warn{background:var(--warn)}
+nav{display:flex;background:var(--card);border-bottom:1px solid rgba(127,127,127,.2)}
+nav button{flex:1;border:0;background:none;color:var(--mute);font:600 15px system-ui;padding:12px;min-height:46px;border-bottom:3px solid transparent}
+nav button.on{color:var(--ink);border-color:var(--acc)}
+main{flex:1;position:relative;overflow:hidden}
+.view{position:absolute;inset:0;overflow-y:auto;display:none}
+.view.on{display:block}
+#map{position:absolute;inset:0}
+#list{padding:12px 12px 120px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start}
+.it{background:var(--card);border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12);border:0;padding:0;text-align:left;color:inherit;font:inherit}
+.it img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.it div{padding:6px 8px;font-size:13px;color:var(--mute)}
+.it b{display:block;color:var(--ink);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{grid-column:1/-1;text-align:center;color:var(--mute);padding:60px 20px}
+#shoot{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 20px);z-index:1000;background:var(--acc);color:#fff;border:0;border-radius:99px;padding:16px 28px;font:700 18px system-ui;box-shadow:0 6px 20px rgba(224,17,95,.45);display:flex;align-items:center;gap:10px}
+#shoot:active{transform:translateX(-50%) scale(.96)}
+#file{display:none}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:2000;display:none;align-items:flex-end;justify-content:center}
+#sheet.on{display:flex}
+.box{background:var(--card);width:100%;max-width:560px;max-height:92vh;overflow-y:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px)}
+.box img{width:100%;border-radius:10px;display:block;max-height:50vh;object-fit:contain;background:#000}
+.box p{margin:10px 0;color:var(--mute);font-size:14px}
+.box input{width:100%;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid rgba(127,127,127,.4);background:var(--bg);color:var(--ink)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.row button,.row a{flex:1 1 120px;min-height:46px;border-radius:10px;border:0;font:600 15px system-ui;display:flex;align-items:center;justify-content:center;text-decoration:none;background:rgba(127,127,127,.15);color:var(--ink)}
+.row .pri{background:var(--brand);color:#fff}
+.row .del{background:none;color:#dc2626;border:1px solid #dc2626}
+#toast{position:fixed;top:calc(env(safe-area-inset-top) + 70px);left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:3000;display:none;max-width:90vw;text-align:center}
+.leaflet-popup-content img{width:160px;border-radius:6px;display:block}
+</style>
+</head>
+<body>
+<header><h1>FotoKonum</h1><span id="gps">GPS bekleniyor…</span></header>
+<nav><button id="tabList" class="on">Fotoğraflar</button><button id="tabMap">Harita</button></nav>
+<main>
+  <section id="vList" class="view on"><div id="list"></div></section>
+  <section id="vMap" class="view"><div id="map"></div></section>
+</main>
+<button id="shoot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Fotoğraf çek</button>
+<input id="file" type="file" accept="image/*" capture="environment">
+
+<div id="sheet"><div class="box" id="box"></div></div>
+<div id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

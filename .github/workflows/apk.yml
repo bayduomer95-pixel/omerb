@@ -1,0 +1,49 @@
+name: APK derle
+
+on:
+  push:
+    branches: [fotokonum]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Web dosyalarını hazırla
+        run: |
+          npm ci
+          npm run build
+          npx cap sync android
+
+      - name: APK derle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../FotoKonum.apk
+
+      - name: İndirme sayfasına koy (Releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" FotoKonum.apk \
+            --target "${{ github.sha }}" \
+            --title "FotoKonum $TAG" \
+            --notes "Telefondan bu sayfayı açın, FotoKonum.apk dosyasına dokunun ve kurun." \
+            --latest
