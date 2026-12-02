@@ -22,7 +22,7 @@ const AYAR = {
 const SEKME = { LISTE: 'Liste', ROTA: 'Rota', GECMIS: 'Geçmiş', ADRESLER: 'Adresler' };
 const LISTE_BASLIK = ['Tip', 'Adres', 'Posta kodu', 'Komün', 'Sonuç (otomatik)'];
 const ROTA_BASLIK = ['Sıra', 'Adres', 'Posta kodu', 'Komün', 'Tip', 'Adet', 'Durum', 'Saat',
-  'GPS kontrolü', 'Mesafe (m)', 'Not', 'Fotoğraf', 'Enlem', 'Boylam', 'Konum', 'ID'];
+  'GPS kontrolü', 'Mesafe (m)', 'Not', 'Fotoğraf', 'Enlem', 'Boylam', 'Konum', 'ID', 'Anahtar'];
 const R = {}; ROTA_BASLIK.forEach((h, i) => R[h] = i);          // sütun numaraları (0'dan)
 const ADRES_BASLIK = ['Anahtar', 'Enlem', 'Boylam', 'Konum', 'Google adresi'];
 
@@ -31,6 +31,8 @@ const ADRES_BASLIK = ['Anahtar', 'Enlem', 'Boylam', 'Konum', 'Google adresi'];
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Teslimat')
     .addItem('Rotayı hazırla', 'rotayiHazirla')
+    .addItem('Kalanları yeniden sırala', 'kalanlariSirala')
+    .addItem('Adres arama durumu', 'aramaDurumu')
     .addItem('Eleman linkini göster', 'linkiGoster')
     .addSeparator()
     .addItem('Liste sekmesini temizle', 'listeyiTemizle')
@@ -56,9 +58,7 @@ function kurulum() {
   const isletme = adresBul_(AYAR.ISLETME_ADRESI, '1060');
   if (isletme) { p.setProperty('ISLETME_LAT', isletme.lat); p.setProperty('ISLETME_LNG', isletme.lng); }
 
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'eskiFotolariSil')
-    .forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('eskiFotolariSil').timeBased().everyDays(1).atHour(3).create();
+  tetikleyicileriKur_();
 
   ss.setActiveSheet(ss.getSheetByName(SEKME.LISTE));
   SpreadsheetApp.getUi().alert('Kurulum tamam ✓',
@@ -77,6 +77,7 @@ function yeniAnahtar() {
 function listeyiTemizle() {
   const sh = SpreadsheetApp.getActive().getSheetByName(SEKME.LISTE);
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getMaxColumns()).clearContent().setBackground(null);
+  otoDurdur_();   // liste boşaldıysa arka planda aranacak adres de kalmadı
 }
 
 function linkiGoster() {
@@ -112,97 +113,266 @@ function rotayiHazirla() {
   const ss = SpreadsheetApp.getActive();
   const p = PropertiesService.getScriptProperties();
   if (!p.getProperty('KEY')) { ui.alert('Önce menüden "Teslimat → İlk kurulum"u çalıştırın.'); return; }
-  const lock = LockService.getScriptLock(); lock.waitLock(30000);
-  const basla = Date.now();
+  const liste = ss.getSheetByName(SEKME.LISTE);
+  const veri = liste.getDataRange().getValues();
+  if (veri.length < 2) { ui.alert('Liste sekmesi boş. Excel\'den satırları (başlıklarıyla birlikte) A1 hücresine yapıştırın.'); return; }
+  const g = listeyiGrupla(veri);
+
+  const rota = ss.getSheetByName(SEKME.ROTA);
+  if (rota.getLastRow() > 1) {
+    const eski = rota.getRange(2, 1, rota.getLastRow() - 1, ROTA_BASLIK.length).getValues();
+    const yapilan = eski.filter(r => r[R['Durum']] && r[R['Durum']] !== 'Bekliyor').length;
+    if (ui.alert('Mevcut rota', 'Şu anki rotada ' + eski.length + ' durak var (' + yapilan + ' tanesi işaretlenmiş). Bu rota "Geçmiş" sekmesine taşınıp yenisi hazırlanacak. Devam edilsin mi?\n\n(Sadece kalanları yeniden sıralamak istiyorsanız "Hayır" deyip "Kalanları yeniden sırala"yı kullanın.)', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  }
+
+  // Adresleri bul: en fazla 3,5 dk; kalanlar arka planda kendiliğinden aranır.
+  // (Arama sırasında kilit tutulmaz: eleman bu arada teslimat kaydedebilsin.)
+  const s = adresleriBul_(g.duraklar, 3.5 * 60 * 1000);
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(60000)) { ui.alert('Program şu an meşgul. Bir dakika sonra tekrar deneyin (bulunan adresler kaydedildi).'); return; }
   try {
-    const liste = ss.getSheetByName(SEKME.LISTE);
-    const veri = liste.getDataRange().getValues();
-    if (veri.length < 2) { ui.alert('Liste sekmesi boş. Excel\'den satırları (başlıklarıyla birlikte) A1 hücresine yapıştırın.'); return; }
-    const g = listeyiGrupla(veri);
-
-    // Adresleri bul (önce saklananlara bak)
-    const adSh = ss.getSheetByName(SEKME.ADRESLER);
-    const sakli = {};
-    adSh.getDataRange().getValues().slice(1).forEach(r => { if (r[0]) sakli[r[0]] = { lat: +r[1], lng: +r[2], q: r[3] }; });
-    const yeniSatirlar = []; let kota = false, zaman = false, bulunamadi = 0;
-    for (const d of g.duraklar) {
-      if (sakli[d.anahtar]) { Object.assign(d, sakli[d.anahtar]); continue; }
-      if (kota) continue;
-      if (Date.now() - basla > 4.5 * 60 * 1000) { zaman = true; break; }
-      try {
-        const b = adresBul_(d.sokak + ', ' + d.pk + ' ' + d.komunSade + ', Belgique', d.pk, d.sokak + ', ' + d.pk + ', Belgique');
-        if (b) {
-          if (!d.numarali) b.q = 'yaklaşık';
-          Object.assign(d, b); sakli[d.anahtar] = b;
-          yeniSatirlar.push([d.anahtar, b.lat, b.lng, b.q, b.f || '']);
-        } else bulunamadi++;
-      } catch (err) {
-        if (/too many times|çok fazla|quota/i.test(String(err))) kota = true; else throw err;
-      }
-      Utilities.sleep(60);
-    }
-    if (yeniSatirlar.length) adSh.getRange(adSh.getLastRow() + 1, 1, yeniSatirlar.length, 5).setValues(yeniSatirlar);
-    if (zaman) {
-      ui.alert('Biraz daha zaman lazım', yeniSatirlar.length + ' yeni adres bulundu ve kaydedildi. Lütfen "Rotayı hazırla"ya bir kez daha basın, kaldığı yerden devam edecek.', ui.ButtonSet.OK);
-      return;
-    }
-
-    // Mevcut rotayı Geçmiş'e taşı
-    const rota = ss.getSheetByName(SEKME.ROTA);
-    if (rota.getLastRow() > 1) {
-      const eski = rota.getRange(2, 1, rota.getLastRow() - 1, ROTA_BASLIK.length).getValues();
-      const yapilan = eski.filter(r => r[R['Durum']] && r[R['Durum']] !== 'Bekliyor').length;
-      if (ui.alert('Mevcut rota', 'Şu anki rotada ' + eski.length + ' durak var (' + yapilan + ' tanesi işaretlenmiş). Bu rota "Geçmiş" sekmesine taşınıp yenisi hazırlanacak. Devam edilsin mi?', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
-      const tarih = Utilities.formatDate(new Date(), AYAR.SAAT_DILIMI, 'dd.MM.yyyy');
-      const gec = ss.getSheetByName(SEKME.GECMIS);
-      const bas = gec.getLastRow() + 1; gec.getRange(bas, 1, eski.length, ROTA_BASLIK.length + 1).setValues(eski.map(r => [tarih].concat(r))); rota.getRange(2, R['Fotoğraf'] + 1, eski.length, 1).copyTo(gec.getRange(bas, R['Fotoğraf'] + 2, eski.length, 1)); // foto linkleri korunsun
-      rota.getRange(2, 1, rota.getMaxRows() - 1, rota.getMaxColumns()).clearContent();
-    }
-
-    // Sırala
-    const isletme = { lat: +(p.getProperty('ISLETME_LAT') || 50.8466), lng: +(p.getProperty('ISLETME_LNG') || 4.3528) };
     const yerli = g.duraklar.filter(d => d.lat);
-    const sira = rotaSirala(isletme, yerli);
-    const rotaId = Utilities.formatDate(new Date(), AYAR.SAAT_DILIMI, 'yyMMddHHmm');
-    p.setProperty('ROTA_ID', rotaId);
-    const satirlar = sira.map((ix, k) => {
-      const d = yerli[ix]; d.sira = k + 1;
-      const r = new Array(ROTA_BASLIK.length).fill('');
-      r[R['Sıra']] = k + 1; r[R['Adres']] = d.gorunen; r[R['Posta kodu']] = d.pk; r[R['Komün']] = d.komun;
-      r[R['Tip']] = d.tipler.join(', '); r[R['Adet']] = d.adet; r[R['Durum']] = 'Bekliyor';
-      r[R['Enlem']] = d.lat; r[R['Boylam']] = d.lng; r[R['Konum']] = d.q; r[R['ID']] = rotaId + '-' + (k + 1);
-      return r;
-    });
-    if (satirlar.length) rota.getRange(2, 1, satirlar.length, ROTA_BASLIK.length).setValues(satirlar);
-    rotaBicimle_(rota, satirlar.length);
+    rotaKur_(ss, yerli);
+    listeSonucYaz_(liste, veri, g);
+    tetikleyicileriKur_();
+    if (s.kalan) otoBaslat_(); else otoDurdur_();
 
-    // Liste sekmesine sonuçları yaz
-    const sonucSutun = g.sutun.sonuc + 1;
-    liste.getRange(1, sonucSutun).setValue('Sonuç (otomatik)').setFontWeight('bold');
-    const sonuc = veri.slice(1).map((_, i) => {
-      const s = g.satirDurum[i];
-      if (s.durak) {
-        if (!s.durak.lat) return [kota ? 'Bekliyor (Google günlük limiti, yarın tekrar deneyin)' : '⚠ Adres haritada bulunamadı'];
-        return [(s.tekrar ? 'Birleştirildi → sıra ' : '✓ Rotada, sıra ') + s.durak.sira + (s.durak.q === 'yaklaşık' ? ' (konum yaklaşık)' : '')];
-      }
-      return [s.not];
-    });
-    if (sonuc.length) {
-      const rng = liste.getRange(2, sonucSutun, sonuc.length, 1).setValues(sonuc);
-      rng.setBackgrounds(sonuc.map(s => [/^⚠|Bekliyor/.test(s[0]) ? '#fde2e2' : /^Atlandı/.test(s[0]) ? '#f1f3f4' : '#e6f4ea']));
-    }
-
-    const bulunmayan = g.duraklar.length - yerli.length;
+    const bulunmayan = g.duraklar.filter(d => d.yok).length;
     ss.setActiveSheet(rota);
     ui.alert('Rota hazır ✓',
       yerli.length + ' durak sıralandı (' + g.adresli + ' satırdan; ' + g.birlesen + ' tanesi aynı adres olduğu için birleştirildi).\n' +
       (g.adressiz ? g.adressiz + ' satırda adres yok, atlandı.\n' : '') +
       (g.gizli ? g.gizli + ' satırda "adres gizli" yazıyor, atlandı.\n' : '') +
       (bulunmayan ? '⚠ ' + bulunmayan + ' adres haritada bulunamadı (Liste sekmesinde kırmızı).\n' : '') +
-      (kota ? '⚠ Google\'ın günlük adres arama limiti doldu; kalanlar yarın bulunabilir.\n' : '') +
-      '\nEleman uygulamasında "Yenile"ye bastığında yeni rotayı görecek.',
+      (s.kalan ? '\n⏳ ' + s.kalan + ' adres daha aranacak. Bunu program arka planda kendisi yapar' +
+        (s.kota ? ' (Google\'ın günlük arama sınırı doldu, birkaç saat sonra devam edecek)' : '') +
+        '; bulunan adresler rotaya kendiliğinden eklenir. Tekrar basmanıza gerek yok.\n' : '') +
+      '\nHer sabah 05:00\'te kalan duraklar işletmeden başlayarak yeniden sıralanır.' +
+      '\nEleman uygulamayı açtığında güncel rotayı görür.',
       ui.ButtonSet.OK);
   } finally { lock.releaseLock(); }
+}
+
+/** Yeni rota: eskisini Geçmiş'e taşır, bulunan durakları işletmeden başlayarak sıralar. */
+function rotaKur_(ss, yerli) {
+  const p = PropertiesService.getScriptProperties();
+  const rota = ss.getSheetByName(SEKME.ROTA);
+  if (rota.getLastRow() > 1) arsivle_(ss, rota);
+  rota.getRange(1, 1, 1, ROTA_BASLIK.length).setValues([ROTA_BASLIK]);
+  const sira = rotaSirala(isletme_(), yerli);
+  const rotaId = Utilities.formatDate(new Date(), AYAR.SAAT_DILIMI, 'yyMMddHHmm');
+  p.setProperty('ROTA_ID', rotaId);
+  const satirlar = sira.map((ix, k) => durakSatiri_(yerli[ix], k + 1, rotaId + '-' + (k + 1)));
+  if (satirlar.length) rota.getRange(2, 1, satirlar.length, ROTA_BASLIK.length).setValues(satirlar);
+  rotaBicimle_(rota, satirlar.length);
+}
+
+function durakSatiri_(d, sira, id) {
+  const r = new Array(ROTA_BASLIK.length).fill('');
+  r[R['Sıra']] = sira; r[R['Adres']] = d.gorunen; r[R['Posta kodu']] = d.pk; r[R['Komün']] = d.komun;
+  r[R['Tip']] = d.tipler.join(', '); r[R['Adet']] = d.adet; r[R['Durum']] = 'Bekliyor';
+  r[R['Enlem']] = d.lat; r[R['Boylam']] = d.lng; r[R['Konum']] = d.q; r[R['ID']] = id; r[R['Anahtar']] = d.anahtar;
+  return r;
+}
+
+function arsivle_(ss, rota) {
+  const n = rota.getLastRow() - 1;
+  const eski = rota.getRange(2, 1, n, ROTA_BASLIK.length).getValues();
+  const tarih = Utilities.formatDate(new Date(), AYAR.SAAT_DILIMI, 'dd.MM.yyyy');
+  const gec = ss.getSheetByName(SEKME.GECMIS);
+  gec.getRange(1, 1, 1, ROTA_BASLIK.length + 1).setValues([['Tarih'].concat(ROTA_BASLIK)]);
+  const bas = gec.getLastRow() + 1;
+  gec.getRange(bas, 1, n, ROTA_BASLIK.length + 1).setValues(eski.map(r => [tarih].concat(r)));
+  rota.getRange(2, R['Fotoğraf'] + 1, n, 1).copyTo(gec.getRange(bas, R['Fotoğraf'] + 2, n, 1)); // foto linkleri korunsun
+  rota.getRange(2, 1, rota.getMaxRows() - 1, rota.getMaxColumns()).clearContent();
+}
+
+function isletme_() {
+  const p = PropertiesService.getScriptProperties();
+  return { lat: +(p.getProperty('ISLETME_LAT') || 50.8466), lng: +(p.getProperty('ISLETME_LNG') || 4.3528) };
+}
+
+/** Liste sekmesinin "Sonuç" sütununu yazar. */
+function listeSonucYaz_(liste, veri, g) {
+  const sonucSutun = g.sutun.sonuc + 1;
+  liste.getRange(1, sonucSutun).setValue('Sonuç (otomatik)').setFontWeight('bold');
+  const sonuc = veri.slice(1).map((_, i) => {
+    const s = g.satirDurum[i];
+    if (s.durak) {
+      if (s.durak.yok) return ['⚠ Adres haritada bulunamadı'];
+      if (!s.durak.lat) return ['⏳ Adres aranıyor (otomatik)'];
+      return [(s.tekrar ? '✓ Birleştirildi (aynı adres)' : '✓ Rotada') + (s.durak.q === 'yaklaşık' ? ' (konum yaklaşık)' : '')];
+    }
+    return [s.not];
+  });
+  if (sonuc.length) {
+    const rng = liste.getRange(2, sonucSutun, sonuc.length, 1).setValues(sonuc);
+    rng.setBackgrounds(sonuc.map(s => [/^⚠/.test(s[0]) ? '#fde2e2' : /^⏳/.test(s[0]) ? '#fff4d6' : /^Atlandı/.test(s[0]) ? '#f1f3f4' : '#e6f4ea']));
+  }
+}
+
+/* ================= ADRES BULMA (kayıplı olmayan, arka planda devam eden) ================= */
+
+function sakliAdresler_(adSh) {
+  const sakli = {};
+  adSh.getDataRange().getValues().slice(1).forEach(r => {
+    if (r[0]) sakli[r[0]] = (r[1] === '' || r[1] === null) ? { yok: true } : { lat: +r[1], lng: +r[2], q: r[3] };
+  });
+  return sakli;
+}
+
+/** Bulunmamış adresleri arar; her 20 sonuçta kaydeder. Google durdurursa (sınır) bekleme zamanı koyar. */
+function adresleriBul_(duraklar, sureMs) {
+  const ss = SpreadsheetApp.getActive(), adSh = ss.getSheetByName(SEKME.ADRESLER), p = PropertiesService.getScriptProperties();
+  const sakli = sakliAdresler_(adSh), basla = Date.now();
+  let tampon = [], yeni = 0, kota = Date.now() < +(p.getProperty('BEKLE_TS') || 0), zaman = false, hataUst = 0;
+  const kaydet = () => {
+    if (!tampon.length) return;
+    adSh.getRange(adSh.getLastRow() + 1, 1, tampon.length, 5).setValues(tampon);
+    yeni += tampon.length; tampon = [];
+  };
+  for (const d of duraklar) {
+    const s = sakli[d.anahtar];
+    if (s) { if (s.yok) d.yok = true; else Object.assign(d, s); continue; }
+    if (kota || zaman) continue;
+    if (Date.now() - basla > sureMs) { zaman = true; continue; }
+    try {
+      const b = adresBul_(d.sokak + ', ' + d.pk + ' ' + d.komunSade + ', Belgique', d.pk, d.sokak + ', ' + d.pk + ', Belgique');
+      hataUst = 0;
+      if (b) {
+        if (!d.numarali) b.q = 'yaklaşık';
+        Object.assign(d, b); sakli[d.anahtar] = b;
+        tampon.push([d.anahtar, b.lat, b.lng, b.q, b.f || '']);
+      } else {
+        d.yok = true; sakli[d.anahtar] = { yok: true };
+        tampon.push([d.anahtar, '', '', 'bulunamadı', '']);
+      }
+    } catch (err) {
+      console.warn('Google Maps hatası: ' + err);
+      if (++hataUst >= 3 || /OVER_QUERY_LIMIT|too many|trop de fois|quota/i.test(String(err))) {
+        kota = true;   // muhtemelen günlük sınır: 2 saat sonra tekrar denenecek
+        p.setProperty('BEKLE_TS', String(Date.now() + 2 * 3600 * 1000));
+      } else Utilities.sleep(2000);
+    }
+    if (tampon.length >= 20) kaydet();
+    Utilities.sleep(100);
+  }
+  kaydet();
+  if (!kota) p.deleteProperty('BEKLE_TS');
+  const kalan = duraklar.filter(d => !d.lat && !d.yok).length;
+  return { yeni, kalan, kota, zaman };
+}
+
+/** Tetikleyici (10 dakikada bir): kalan adresleri arar, bulunanları rotaya ekler. Bitince kendini kapatır. */
+function otomatikDevam() {
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('OTO_AKTIF') !== '1') { otoDurdur_(); return; }
+  if (Date.now() < +(p.getProperty('BEKLE_TS') || 0)) return;
+  if (Date.now() - +(p.getProperty('OTO_CALISIYOR') || 0) < 8 * 60 * 1000) return;   // önceki tur hâlâ çalışıyor
+  p.setProperty('OTO_CALISIYOR', String(Date.now()));
+  try {
+    const ss = SpreadsheetApp.getActive(), liste = ss.getSheetByName(SEKME.LISTE);
+    const veri = liste.getDataRange().getValues();
+    if (veri.length < 2) { otoDurdur_(); return; }
+    const g = listeyiGrupla(veri);
+    const s = adresleriBul_(g.duraklar, 4 * 60 * 1000);
+    if (s.yeni) {
+      const lock = LockService.getScriptLock();
+      if (lock.tryLock(60000)) {
+        try { eksikleriEkle_(ss, g); listeSonucYaz_(liste, veri, g); } finally { lock.releaseLock(); }
+      }
+    }
+    if (!s.kalan) otoDurdur_();
+  } finally { p.deleteProperty('OTO_CALISIYOR'); }
+}
+
+/** Yeri yeni bulunan durakları mevcut rotaya ekler ve bekleyenleri yeniden sıralar. */
+function eksikleriEkle_(ss, g) {
+  const rota = ss.getSheetByName(SEKME.ROTA), n = rota.getLastRow() - 1;
+  if (n < 1) { rotaKur_(ss, g.duraklar.filter(d => d.lat)); return; }
+  const var_ = {};
+  rota.getRange(2, R['Anahtar'] + 1, n, 1).getValues().forEach(r => { if (r[0]) var_[r[0]] = 1; });
+  const yeniler = g.duraklar.filter(d => d.lat && !var_[d.anahtar]);
+  if (!yeniler.length) return;
+  const rotaId = PropertiesService.getScriptProperties().getProperty('ROTA_ID') || 'r';
+  const satirlar = yeniler.map((d, k) => durakSatiri_(d, n + k + 1, rotaId + '-' + (n + k + 1)));
+  rota.getRange(n + 2, 1, satirlar.length, ROTA_BASLIK.length).setValues(satirlar);
+  rotaBicimle_(rota, n + satirlar.length);
+  kalanlariSirala_(ss);
+}
+
+function otoBaslat_() {
+  PropertiesService.getScriptProperties().setProperty('OTO_AKTIF', '1');
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'otomatikDevam'))
+    ScriptApp.newTrigger('otomatikDevam').timeBased().everyMinutes(10).create();
+}
+
+function otoDurdur_() {
+  PropertiesService.getScriptProperties().deleteProperty('OTO_AKTIF');
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'otomatikDevam').forEach(t => ScriptApp.deleteTrigger(t));
+}
+
+/** Gece fotoğraf temizliği ve sabah 05:00 yeniden sıralama tetikleyicileri (birer tane). */
+function tetikleyicileriKur_() {
+  const var_ = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+  if (var_.indexOf('eskiFotolariSil') < 0) ScriptApp.newTrigger('eskiFotolariSil').timeBased().everyDays(1).atHour(3).create();
+  if (var_.indexOf('sabahSirala') < 0) ScriptApp.newTrigger('sabahSirala').timeBased().everyDays(1).atHour(5).create();
+}
+
+/* ================= KALANLARI YENİDEN SIRALA ================= */
+
+/** Menü: teslim edilenler başta kalır, bekleyenler işletmeden başlayarak yeniden sıralanır. */
+function kalanlariSirala() {
+  const ui = SpreadsheetApp.getUi();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(60000)) { ui.alert('Program şu an meşgul. Bir dakika sonra tekrar deneyin.'); return; }
+  try {
+    const k = kalanlariSirala_(SpreadsheetApp.getActive());
+    ui.alert(k ? 'Tamam ✓' : 'Sıralanacak durak yok',
+      k ? k + ' bekleyen durak işletmeden başlayarak yeniden sıralandı. Eleman uygulamayı açınca (ya da "Yenile"ye basınca) yeni sırayı görür.' : 'Rotada bekleyen durak kalmamış.', ui.ButtonSet.OK);
+  } finally { lock.releaseLock(); }
+}
+
+/** Tetikleyici: her sabah 05:00. */
+function sabahSirala() {
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(60000)) return;
+  try { kalanlariSirala_(SpreadsheetApp.getActive()); } finally { lock.releaseLock(); }
+}
+
+function kalanlariSirala_(ss) {
+  const rota = ss.getSheetByName(SEKME.ROTA), n = rota.getLastRow() - 1;
+  if (n < 1) return 0;
+  const rng = rota.getRange(2, 1, n, ROTA_BASLIK.length), satirlar = rng.getValues();
+  const fotoRng = rota.getRange(2, R['Fotoğraf'] + 1, n, 1), fotolar = fotoRng.getRichTextValues();
+  const yapilan = [], bekleyen = [];
+  satirlar.forEach((r, i) => {
+    if (!r[R['ID']]) return;
+    const o = { r, f: fotolar[i][0] };
+    (r[R['Durum']] && r[R['Durum']] !== 'Bekliyor' ? yapilan : bekleyen).push(o);
+  });
+  if (!bekleyen.length) return 0;
+  const sira = rotaSirala(isletme_(), bekleyen.map(o => ({ lat: +o.r[R['Enlem']], lng: +o.r[R['Boylam']] })));
+  const yeni = yapilan.concat(sira.map(i => bekleyen[i]));
+  yeni.forEach((o, k) => o.r[R['Sıra']] = k + 1);
+  rota.getRange(2, 1, yeni.length, ROTA_BASLIK.length).setValues(yeni.map(o => o.r));
+  rota.getRange(2, R['Fotoğraf'] + 1, yeni.length, 1).setRichTextValues(yeni.map(o => [o.f]));
+  return bekleyen.length;
+}
+
+/** Menü: kaç adres bulundu, kaç tane kaldı. */
+function aramaDurumu() {
+  const ss = SpreadsheetApp.getActive(), p = PropertiesService.getScriptProperties();
+  const veri = ss.getSheetByName(SEKME.LISTE).getDataRange().getValues();
+  const g = listeyiGrupla(veri), sakli = sakliAdresler_(ss.getSheetByName(SEKME.ADRESLER));
+  let bulundu = 0, yok = 0, kalan = 0;
+  g.duraklar.forEach(d => { const s = sakli[d.anahtar]; if (!s) kalan++; else if (s.yok) yok++; else bulundu++; });
+  const bekle = +(p.getProperty('BEKLE_TS') || 0);
+  SpreadsheetApp.getUi().alert('Adres arama durumu',
+    'Farklı adres: ' + g.duraklar.length + '\n✓ Yeri bulundu: ' + bulundu + '\n⚠ Bulunamadı: ' + yok + '\n⏳ Aranacak: ' + kalan + '\n\n' +
+    (kalan ? (p.getProperty('OTO_AKTIF') === '1'
+      ? 'Arka planda otomatik aranıyor' + (bekle > Date.now() ? ' (Google sınırı doldu; ' + Utilities.formatDate(new Date(bekle), AYAR.SAAT_DILIMI, 'HH:mm') + ' sonra devam edecek)' : '') + '.'
+      : 'Otomatik arama kapalı. "Rotayı hazırla"ya basınca başlar.') : 'Hepsi tamam.'),
+    SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
 /** Liste sekmesindeki satırları duraklara çevirir (aynı adres = tek durak). Saf fonksiyon, test edilebilir. */
@@ -264,6 +434,7 @@ function adresBul_(sorgu, pk, yedekSorgu) {
   const geo = Maps.newGeocoder().setRegion('be').setLanguage('fr');
   for (const q of [sorgu, yedekSorgu].filter(Boolean)) {
     const res = geo.geocode(q);
+    if (res.status === 'OVER_QUERY_LIMIT' || res.status === 'REQUEST_DENIED') throw new Error(res.status);
     if (res.status !== 'OK' || !res.results || !res.results.length) continue;
     const uygun = res.results.find(x => (x.address_components || []).some(c => c.types.indexOf('postal_code') >= 0 && String(c.long_name) === String(pk)));
     if (!uygun) continue;
@@ -286,7 +457,7 @@ function mesafe(a, b) {
 function rotaSirala(baslangic, duraklar, sureMs) {
   const n = duraklar.length;
   if (n < 2) return duraklar.map((_, i) => i);
-  const P = [baslangic].concat(duraklar), N = P.length, D = new Float64Array(N * N);
+  const P = [baslangic].concat(duraklar), N = P.length, D = new Float32Array(N * N);   // 2.500 durakta ~25 MB
   for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const m = mesafe(P[i], P[j]); D[i * N + j] = m; D[j * N + i] = m; }
   const d = (a, b) => (a < 0 || b < 0) ? 0 : D[a * N + b];
   // en yakın komşu
@@ -423,7 +594,7 @@ function sekmeHazirla_(ss, ad, baslik) {
 function rotaBicimle_(sh, n) {
   sh.getRange(1, 1, 1, ROTA_BASLIK.length).setFontWeight('bold').setBackground('#0b1f4b').setFontColor('#ffffff');
   sh.setFrozenRows(1);
-  [50, 300, 80, 170, 170, 50, 120, 90, 190, 80, 200, 110, 80, 80, 80, 110].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  [50, 300, 80, 170, 170, 50, 120, 90, 190, 80, 200, 110, 80, 80, 80, 110, 110].forEach((w, i) => sh.setColumnWidth(i + 1, w));
   const durum = sh.getRange(2, R['Durum'] + 1, Math.max(n, 1), 1), gps = sh.getRange(2, R['GPS kontrolü'] + 1, Math.max(n, 1), 1);
   sh.setConditionalFormatRules([
     SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('Teslim edildi').setBackground('#d1f2dd').setRanges([durum]).build(),
@@ -431,7 +602,7 @@ function rotaBicimle_(sh, n) {
     SpreadsheetApp.newConditionalFormatRule().whenTextStartsWith('✓').setFontColor('#0a7a3d').setRanges([gps]).build(),
     SpreadsheetApp.newConditionalFormatRule().whenTextStartsWith('⚠').setBackground('#fde2e2').setFontColor('#b3261e').setRanges([gps]).build()
   ]);
-  sh.hideColumns(R['ID'] + 1);
+  sh.hideColumns(R['ID'] + 1, 2);   // ID ve Anahtar (programın iç kullanımı)
 }
 
 function klasor_() {
