@@ -74,7 +74,7 @@ async function rotaYukle(sessiz) {
     const url = demo ? 'demo.json' : S.api + '?a=rota&key=' + encodeURIComponent(S.key) + '&t=' + Date.now();
     const j = await (await fetch(url)).json();
     if (!j.ok) { toast(j.hata === 'anahtar' ? 'Link geçersiz. İşletmeden yeni link isteyin.' : 'Rota alınamadı', 6000); return; }
-    if (S.rota && S.rota.rotaId !== j.rotaId) { S.yerel = {}; S.atlanan = []; S.secili = null; }
+    if (S.rota && S.rota.rotaId !== j.rotaId) { S.yerel = {}; S.atlanan = []; S.secili = null; sifirla(); }
     S.rota = j; kaydet(); ciz();
     if (!sessiz) toast('Rota güncellendi: ' + j.duraklar.length + ' durak');
   } catch (e) { if (!sessiz) toast('İnternet yok, kayıtlı rota gösteriliyor'); }
@@ -95,6 +95,7 @@ function sonrakiOf(d) {
 
 /* ---------- Sıradaki ekranı ---------- */
 let foto = null; // {b64, url}
+let fotoHedef = null; // kamera hangi durak için açıldı
 let secimDurum = null; // 'Teslim edilemedi: …'
 function ciz() { sayac(); siraCiz(); listeCiz(); if (haritaAcik) haritaCiz(); }
 function sayac() {
@@ -124,19 +125,19 @@ function siraCiz() {
       <a class="btn yol" href="${g}" target="_blank" rel="noopener">Yol tarifi (Google Maps)</a>
       <div class="foto" id="fotoOn">${foto ? `<img src="${foto.url}" alt="Çekilen fotoğraf">` : ''}</div>
       <div class="ikili">
-        <button class="btn" id="bFoto">${foto ? 'Fotoğrafı değiştir' : 'Fotoğraf (isteğe bağlı)'}</button>
+        <button class="btn" id="bFoto">${foto ? 'Fotoğrafı değiştir' : 'Fotoğraf çek (zorunlu)'}</button>
         <button class="btn ${secimDurum ? 'var' : ''}" id="bYok">${secimDurum ? esc(secimDurum.replace('Teslim edilemedi: ', '')) : 'Teslim edilemedi…'}</button>
       </div>
       <input class="notlar" id="not" placeholder="Not (isteğe bağlı)" value="${esc(S.taslakNot || '')}">
-      <button class="btn tes" id="bTes">${secimDurum ? 'Kaydet: teslim edilemedi' : '✓ Teslim edildi'}</button>
+      <button class="btn tes" id="bTes"${foto ? '' : ' style="opacity:.5"'}>${secimDurum ? 'Kaydet: teslim edilemedi' : '✓ Teslim edildi'}</button>
       <button class="atla" id="bAtla">Bunu sonraya bırak</button>
     </div>
     ${s ? `<div class="sonraki">Sonraki: <b>${s.sira}. ${esc(s.adres)}</b> · ${m2(mesafe(d, s))}</div>` : ''}`;
   uzakGuncelle();
   $('#not').oninput = e => { S.taslakNot = e.target.value; kaydet(); };
-  $('#bFoto').onclick = () => { $('#dosya').value = ''; $('#dosya').click(); };
+  $('#bFoto').onclick = () => fotoCek(d);
   $('#bYok').onclick = () => yokSec();
-  $('#bTes').onclick = () => isaretle(d);
+  $('#bTes').onclick = () => { if (foto) return isaretle(d); toast('Önce kapının fotoğrafını çekin'); fotoCek(d); };
   $('#bAtla').onclick = () => { if (!S.atlanan.includes(d.id)) S.atlanan.push(d.id); S.secili = null; sifirla(); kaydet(); ciz(); toast('Sonraya bırakıldı. Listenin sonunda tekrar çıkacak.'); };
 }
 function uzakGuncelle() {
@@ -145,8 +146,11 @@ function uzakGuncelle() {
 }
 function sifirla() { foto = null; secimDurum = null; S.taslakNot = ''; }
 
+// Kamera açıkken rota yenilenirse fotoğraf başka adrese yazılmasın diye durak sabitlenir.
+function fotoCek(d) { fotoHedef = d.id; S.secili = d.id; kaydet(); $('#dosya').value = ''; $('#dosya').click(); }
+
 function yokSec() {
-  const ss = ['Evde yok', 'Adres bulunamadı', 'Kapıya erişilemedi', 'Müşteri reddetti'];
+  const ss = ['Adres bulunamadı', 'Kapıya erişilemedi', 'Müşteri reddetti'];
   $('#box').innerHTML = `<h3>Neden teslim edilemedi?</h3>${ss.map(x => `<button class="btn iptal" data-s="${x}">${x}</button>`).join('')}<button class="btn" id="vaz" style="background:none;color:var(--mute)">Vazgeç</button>`;
   $('#sheet').classList.add('on');
   $('#box').onclick = e => {
@@ -163,6 +167,7 @@ $('#dosya').onchange = async e => {
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
     const url = c.toDataURL('image/jpeg', 0.72);
+    const s = siradaki(); if (!s || s.id !== fotoHedef) { toast('Rota değişti, fotoğrafı tekrar çekin', 5000); return; }
     foto = { url, b64: url.split(',')[1] }; siraCiz();
   } catch (x) { toast('Fotoğraf okunamadı'); }
 };
@@ -173,7 +178,7 @@ async function isaretle(d) {
   const sinir = Math.max((S.rota && S.rota.yakinMetre) || 75, Math.min(k ? k.acc : 0, 150));
   const mes = k ? mesafe(k, d) : null;
   const kaydetVeGec = () => kayit(d, k, mes, sinir);
-  if (!secimDurum && (mes == null || mes > sinir)) {
+  if (mes == null || mes > sinir) {
     $('#box').innerHTML = mes == null
       ? `<h3>Konum alınamadı</h3><p>GPS çalışmıyor. Kayıt yine de yapılabilir ama işletme “GPS yok” olarak görecek.</p>`
       : `<h3>Adrese ${m2(mes)} uzaktasınız</h3><p>Yine de kaydederseniz işletme bunu “⚠ uzakta” olarak görecek.</p>`;
@@ -210,7 +215,7 @@ function rozet(d) {
 function listeCiz() {
   const ds = (S.rota && S.rota.duraklar) || [], q = $('#ara').value.trim().toLowerCase();
   const f = q ? ds.filter(d => (d.adres + ' ' + d.pk + ' ' + d.komun).toLowerCase().includes(q)) : ds;
-  $('#liste').innerHTML = f.slice(0, 600).map(d => `<button class="sat" data-id="${esc(d.id)}"><span class="n">${d.sira}</span><span class="t">${esc(d.adres)}<small>${esc(d.pk)} ${esc(d.komun)}${d.adet > 1 ? ' · ' + d.adet + ' teslimat' : ''}</small></span>${rozet(d)}</button>`).join('')
+  $('#liste').innerHTML = f.map(d => `<button class="sat" data-id="${esc(d.id)}"><span class="n">${d.sira}</span><span class="t">${esc(d.adres)}<small>${esc(d.pk)} ${esc(d.komun)}${d.adet > 1 ? ' · ' + d.adet + ' teslimat' : ''}</small></span>${rozet(d)}</button>`).join('')
     || '<p style="padding:20px;color:var(--mute)">Sonuç yok.</p>';
 }
 $('#ara').oninput = listeCiz;
